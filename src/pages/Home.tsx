@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Trophy, Star, Plus, X, Loader2 } from 'lucide-react';
+import { Trophy, Star, Plus, X, Loader2, Swords } from 'lucide-react';
 import { Page, User, Tournament, Banner } from '../types';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { collection, onSnapshot, query, orderBy, where } from 'firebase/firestore';
@@ -142,6 +142,46 @@ export default function Home({ user, onPageChange, joinedMatchIds }: HomeProps) 
         joinedMatchIds={joinedMatchIds}
         onPageChange={onPageChange}
       />
+
+      {/* 4b. Player-Created Matches Quick Action */}
+      <section className="px-4 sm:px-5 mt-4">
+        <div className="bg-gradient-to-r from-[#131d3d] via-[#1c1642] to-[#131d3d] border border-purple-500/30 rounded-2xl p-3.5 shadow-md flex items-center justify-between gap-3">
+          <div
+            onClick={() => onPageChange(Page.PLAYER_MATCHES)}
+            className="flex items-center gap-3 min-w-0 cursor-pointer flex-1"
+          >
+            <div className="w-10 h-10 rounded-xl bg-purple-600/25 border border-purple-500/40 flex items-center justify-center text-purple-300 shrink-0">
+              <Swords size={19} />
+            </div>
+            <div className="min-w-0">
+              <h4 className="text-xs sm:text-sm font-black text-white leading-tight truncate">
+                Player Matches
+              </h4>
+              <p className="text-[10px] font-semibold text-purple-200/80 truncate mt-0.5">
+                Host 1v1, 2v2, 4v4 or Lone Wolf rooms
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onPageChange(Page.PLAYER_MATCHES)}
+              className="px-3 py-2 bg-white/10 hover:bg-white/15 border border-white/10 text-white rounded-xl text-[10px] font-black uppercase tracking-wider active:scale-95 transition-all"
+            >
+              Browse
+            </button>
+            <button
+              type="button"
+              onClick={() => onPageChange(Page.PLAYER_MATCHES, 'create')}
+              className="px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1 shadow-lg shadow-purple-600/35 active:scale-95 transition-all"
+            >
+              <Plus size={13} className="stroke-[3]" />
+              Create Match
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* 5. Esports Games (3-Column Grid with Tournament/Solo toggle) */}
       <EsportsGamesGrid

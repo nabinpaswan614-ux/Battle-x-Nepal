@@ -18,7 +18,8 @@ export enum Page {
   GAME_MODES = 'game_modes',
   ADMIN_MODES = 'admin_modes',
   LEADERBOARD = 'leaderboard',
-  MATCH_DETAILS = 'match_details'
+  MATCH_DETAILS = 'match_details',
+  PLAYER_MATCHES = 'player_matches'
 }
 
 export interface Game {
@@ -159,3 +160,36 @@ export interface AppNotification {
   createdAt?: any;
   createdBy?: string;
 }
+
+export type PlayerMatchType = 'Solo' | 'Duo' | 'Squad';
+export type PlayerMatchStatus = 'Open' | 'Full' | 'Started' | 'Completed' | 'Cancelled';
+
+export interface PlayerMatchParticipant {
+  userId: string;
+  username: string;
+  ign?: string;
+  slot: number;
+}
+
+export interface PlayerMatch {
+  id: string;
+  matchCode: string;
+  title: string;
+  matchType: PlayerMatchType;
+  gameMode: string;
+  entryFee: number;
+  maxPlayers: number;
+  playersCount: number;
+  matchDate: string;
+  matchTime: string;
+  creatorId: string;
+  creatorName: string;
+  status: PlayerMatchStatus;
+  playerIds: string[];
+  players: PlayerMatchParticipant[];
+  roomId?: string;
+  roomPassword?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+

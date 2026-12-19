@@ -49,6 +49,38 @@ service cloud.firestore {
              data.status in ['completed', 'pending', 'failed'];
     }
 
+    function isValidPlayerMatch(data) {
+      return data.keys().hasAll([
+               'id', 'matchCode', 'title', 'matchType', 'gameMode',
+               'entryFee', 'maxPlayers', 'playersCount', 'matchDate', 'matchTime',
+               'creatorId', 'creatorName', 'status', 'playerIds', 'players',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'matchCode', 'title', 'matchType', 'gameMode',
+               'entryFee', 'maxPlayers', 'playersCount', 'matchDate', 'matchTime',
+               'creatorId', 'creatorName', 'status', 'playerIds', 'players',
+               'roomId', 'roomPassword', 'createdAt', 'updatedAt'
+             ]) &&
+             data.id is string && data.id.size() >= 3 && data.id.size() <= 64 &&
+             data.matchCode is string && data.matchCode == data.id &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
+             data.matchType in ['Solo', 'Duo', 'Squad'] &&
+             data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 60 &&
+             data.entryFee is number && data.entryFee >= 0 && data.entryFee <= 100000 &&
+             data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 100 &&
+             data.playersCount is int && data.playersCount >= 0 && data.playersCount <= data.maxPlayers &&
+             data.matchDate is string && data.matchDate.size() >= 4 && data.matchDate.size() <= 20 &&
+             data.matchTime is string && data.matchTime.size() >= 3 && data.matchTime.size() <= 20 &&
+             data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
+             data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 100 &&
+             data.status in ['Open', 'Full', 'Started', 'Completed', 'Cancelled'] &&
+             data.playerIds is list && data.playerIds.size() == data.playersCount && data.playerIds.size() <= data.maxPlayers &&
+             data.players is list && data.players.size() == data.playersCount && data.players.size() <= data.maxPlayers &&
+             (!('roomId' in data) || (data.roomId is string && data.roomId.size() <= 60)) &&
+             (!('roomPassword' in data) || (data.roomPassword is string && data.roomPassword.size() <= 60));
+    }
+
     // --- Specific Collection Rules ---
 
     // Admins lookup collection (managed server-side / by existing admin)
@@ -173,6 +205,70 @@ service cloud.firestore {
       allow get: if isValidId(tournamentId);
       allow list: if true;
       allow write: if isAdmin() && isValidId(tournamentId);
+    }
+
+    // Player-Created Matches: Custom Solo/Duo/Squad rooms
+    match /playerMatches/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() &&
+        isValidId(matchId) &&
+        isValidPlayerMatch(request.resource.data) &&
+        request.resource.data.id == matchId &&
+        request.resource.data.creatorId == request.auth.uid &&
+        request.resource.data.status == 'Open' &&
+        request.resource.data.playersCount == 0 &&
+        request.resource.data.playerIds.size() == 0 &&
+        request.resource.data.players.size() == 0 &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(matchId) &&
+        isValidPlayerMatch(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.matchCode == resource.data.matchCode &&
+        request.resource.data.creatorId == resource.data.creatorId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        (
+          isAdmin() ||
+          // Creator manage / status update / cancel (locked once Completed or Cancelled)
+          (
+            resource.data.creatorId == request.auth.uid &&
+            !(resource.data.status in ['Completed', 'Cancelled']) &&
+            request.resource.data.maxPlayers >= resource.data.playersCount &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'title', 'gameMode', 'entryFee', 'maxPlayers', 'matchDate', 'matchTime',
+              'status', 'roomId', 'roomPassword', 'updatedAt'
+            ])
+          ) ||
+          // Player join (prevents duplicate join and joining full/closed matches)
+          (
+            resource.data.status == 'Open' &&
+            resource.data.playersCount < resource.data.maxPlayers &&
+            !(request.auth.uid in resource.data.playerIds) &&
+            (request.auth.uid in request.resource.data.playerIds) &&
+            request.resource.data.playerIds.hasAll(resource.data.playerIds) &&
+            request.resource.data.playersCount == resource.data.playersCount + 1 &&
+            request.resource.data.status == (request.resource.data.playersCount >= resource.data.maxPlayers ? 'Full' : 'Open') &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'players', 'playerIds', 'playersCount', 'status', 'updatedAt'
+            ])
+          ) ||
+          // Player leave (only before match starts)
+          (
+            (resource.data.status in ['Open', 'Full']) &&
+            (request.auth.uid in resource.data.playerIds) &&
+            !(request.auth.uid in request.resource.data.playerIds) &&
+            resource.data.playerIds.hasAll(request.resource.data.playerIds) &&
+            request.resource.data.playersCount == resource.data.playersCount - 1 &&
+            request.resource.data.status == 'Open' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'players', 'playerIds', 'playersCount', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(matchId) && (isAdmin() || (isSignedIn() && resource.data.creatorId == request.auth.uid));
     }
 
     // Meta/Counters

@@ -29,6 +29,7 @@ import GameModes from './pages/GameModes';
 import AdminModes from './pages/AdminModes';
 import Leaderboard from './pages/Leaderboard';
 import MatchDetails from './pages/MatchDetails';
+import PlayerMatches from './pages/PlayerMatches';
 import GlobalNotificationListener from './components/GlobalNotificationListener';
 
 const DEFAULT_USER_DATA = {
@@ -67,7 +68,8 @@ const pageToPath = {
   [Page.GAME_MODES]: '/game-modes',
   [Page.ADMIN_MODES]: '/admin/modes',
   [Page.LEADERBOARD]: '/leaderboard',
-  [Page.MATCH_DETAILS]: '/match-details'
+  [Page.MATCH_DETAILS]: '/match-details',
+  [Page.PLAYER_MATCHES]: '/player-matches'
 };
 
 const pathToPage: Record<string, Page> = {
@@ -90,7 +92,8 @@ const pathToPage: Record<string, Page> = {
   '/profile/stats': Page.GAME_STATS,
   '/game-modes': Page.GAME_MODES,
   '/admin/modes': Page.ADMIN_MODES,
-  '/leaderboard': Page.LEADERBOARD
+  '/leaderboard': Page.LEADERBOARD,
+  '/player-matches': Page.PLAYER_MATCHES
 };
 
 function ScrollToTop() {
@@ -359,6 +362,7 @@ export default function App() {
       else if (page === Page.ADMIN_EDIT_MATCH) path = `${path}/${id}`;
       else if (page === Page.ADMIN_CREATE_MATCH) path = `${path}/${id}`;
       else if (page === Page.GAME_MODES) path = `${path}/${id}`;
+      else if (page === Page.PLAYER_MATCHES && id === 'create') path = `${path}?action=create`;
     }
     navigate(path);
   };
@@ -494,7 +498,7 @@ export default function App() {
 
   // Pages that display header/nav
   const showChrome = isLoggedIn && !['/login', '/signup'].includes(location.pathname);
-  const showHeader = showChrome && !['/home', '/tournaments', '/match/', '/match-details/', '/wallet/add', '/wallet/withdraw', '/admin', '/referral', '/profile/details', '/profile/stats', '/game-modes', '/profile'].some(p => location.pathname.startsWith(p));
+  const showHeader = showChrome && !['/home', '/tournaments', '/match/', '/match-details/', '/wallet/add', '/wallet/withdraw', '/admin', '/referral', '/profile/details', '/profile/stats', '/game-modes', '/profile', '/player-matches'].some(p => location.pathname.startsWith(p));
   const showNav = showChrome && !['/match/', '/match-details/', '/admin/match/'].some(p => location.pathname.startsWith(p));
 
   return (
@@ -648,6 +652,12 @@ export default function App() {
               <Route path="/leaderboard" element={
                 <ProtectedRoute>
                   <Leaderboard />
+                </ProtectedRoute>
+              } />
+
+              <Route path="/player-matches" element={
+                <ProtectedRoute>
+                  <PlayerMatches user={user!} onPageChange={handlePageChange} />
                 </ProtectedRoute>
               } />
 

@@ -167,6 +167,33 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "isActive"]
+    },
+    "PlayerMatch": {
+      "title": "Player Match",
+      "description": "Custom match created and managed by a player",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "matchCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 80 },
+        "matchType": { "type": "string", "enum": ["Solo", "Duo", "Squad"] },
+        "gameMode": { "type": "string", "maxLength": 60 },
+        "entryFee": { "type": "number" },
+        "maxPlayers": { "type": "number" },
+        "playersCount": { "type": "number" },
+        "matchDate": { "type": "string", "maxLength": 20 },
+        "matchTime": { "type": "string", "maxLength": 20 },
+        "creatorId": { "type": "string", "maxLength": 128 },
+        "creatorName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Open", "Full", "Started", "Completed", "Cancelled"] },
+        "playerIds": { "type": "array" },
+        "players": { "type": "array" },
+        "roomId": { "type": "string", "maxLength": 60 },
+        "roomPassword": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "matchCode", "title", "matchType", "gameMode", "entryFee", "maxPlayers", "playersCount", "matchDate", "matchTime", "creatorId", "creatorName", "status", "playerIds", "players"]
     }
   },
   "firestore": {
@@ -225,6 +252,10 @@
     "/appSettings/{settingId}": {
       "schema": "AppSettings",
       "description": "Global application configuration"
+    },
+    "/playerMatches/{matchId}": {
+      "schema": "PlayerMatch",
+      "description": "Player-created custom matches with real-time slots and status"
     }
   }
 }
