@@ -33,9 +33,9 @@ import GlobalNotificationListener from './components/GlobalNotificationListener'
 
 const DEFAULT_USER_DATA = {
   wallet: {
-    deposit: 500, // Increased default for easier testing
+    deposit: 0,
     winnings: 0,
-    bonus: 200,
+    bonus: 0,
   },
   isKycVerified: false,
   isAdmin: false,
@@ -104,13 +104,19 @@ function ScrollToTop() {
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
+  const locationRef = React.useRef(location.pathname);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [joinedMatchIds, setJoinedMatchIds] = useState<string[]>([]);
 
   useEffect(() => {
+    locationRef.current = location.pathname;
+  }, [location.pathname]);
+
+  useEffect(() => {
     let unsubscribeUser: (() => void) | null = null;
+    let creatingProfile = false;
 
     const seedDatabase = async (email: string, uid: string) => {
       const admins = ["nabinpaswan614@gmail.com"];
@@ -230,6 +236,7 @@ export default function App() {
       }
 
       if (firebaseUser) {
+        setIsLoggedIn(true);
         // Seed if admin
         seedDatabase(firebaseUser.email || '', firebaseUser.uid);
 
@@ -249,18 +256,21 @@ export default function App() {
                 bonus: data.bonus || 0
               };
               
-              // Only migrate if we have some old data, otherwise use defaults
               if (data.walletBalance === undefined && data.winnings === undefined && data.bonus === undefined) {
                 Object.assign(migratedWallet, DEFAULT_USER_DATA.wallet);
               }
 
-              const batch = writeBatch(db);
-              batch.update(userDocRef, {
-                wallet: migratedWallet
-              });
-              await batch.commit();
-              // The next snapshot will have the right data
-              return;
+              try {
+                const batch = writeBatch(db);
+                batch.update(userDocRef, {
+                  wallet: migratedWallet
+                });
+                await batch.commit();
+                return;
+              } catch (migrationErr) {
+                handleFirestoreError(migrationErr, OperationType.UPDATE, `users/${firebaseUser.uid}`);
+                data.wallet = migratedWallet;
+              }
             }
 
             setUser({ id: userDoc.id, ...data } as User);
@@ -273,25 +283,30 @@ export default function App() {
             }
             
             // Immediate redirect to home if on login/signup pages
-            if (location.pathname === '/login' || location.pathname === '/signup' || location.pathname === '/') {
-              console.log("Redirecting to home...");
-              navigate('/home');
+            if (locationRef.current === '/login' || locationRef.current === '/signup' || locationRef.current === '/') {
+              navigate('/home', { replace: true });
             }
-          } else {
-            // For Google Auth or unexpected cases, create default profile
-            const isAdmin = firebaseUser.email === 'nabinpaswan614@gmail.com';
-            const newUser: User = {
-              username: firebaseUser.displayName || `Gamer_${firebaseUser.uid.slice(0, 5)}`,
-              email: firebaseUser.email || '',
-              phone: firebaseUser.phoneNumber || '',
-              ...DEFAULT_USER_DATA,
-              isAdmin: isAdmin
-            };
-            await setDoc(userDocRef, {
-              ...newUser,
-              createdAt: serverTimestamp(),
-            });
-            // Snapshot will pick this up
+          } else if (!creatingProfile) {
+            creatingProfile = true;
+            try {
+              const isAdmin = firebaseUser.email === 'nabinpaswan614@gmail.com';
+              const newUser: User = {
+                username: firebaseUser.displayName || `Gamer_${firebaseUser.uid.slice(0, 5)}`,
+                email: firebaseUser.email || '',
+                phone: firebaseUser.phoneNumber || '',
+                ...DEFAULT_USER_DATA,
+                isAdmin: isAdmin
+              };
+              await setDoc(userDocRef, {
+                ...newUser,
+                createdAt: serverTimestamp(),
+              }, { merge: true });
+            } catch (createErr) {
+              handleFirestoreError(createErr, OperationType.CREATE, `users/${firebaseUser.uid}`);
+              setLoading(false);
+            } finally {
+              creatingProfile = false;
+            }
           }
         }, (error) => {
           handleFirestoreError(error, OperationType.GET, `users/${firebaseUser.uid}`);
@@ -311,8 +326,8 @@ export default function App() {
         setIsLoggedIn(false);
         setUser(null);
         setJoinedMatchIds([]);
-        if (!['/login', '/signup'].includes(location.pathname)) {
-          navigate('/login');
+        if (!['/login', '/signup'].includes(locationRef.current)) {
+          navigate('/login', { replace: true });
         }
         setLoading(false);
       }

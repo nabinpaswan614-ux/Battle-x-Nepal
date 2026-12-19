@@ -17,12 +17,16 @@ interface AuthProps {
 }
 
 const DEFAULT_USER_DATA = {
-  walletBalance: 100,
-  bonus: 100,
-  winnings: 0,
+  wallet: {
+    deposit: 0,
+    winnings: 0,
+    bonus: 0,
+  },
   isKycVerified: false,
+  isAdmin: false,
   stats: {
     matchesPlayed: 0,
+    totalWins: 0,
     totalKills: 0,
     totalWinnings: 0,
   }
@@ -49,10 +53,15 @@ export default function Auth({ onLogin }: AuthProps) {
 
   // Helper for performance timeout
   const withTimeout = async <T,>(promise: Promise<T>, ms: number, errorMessage: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error(errorMessage)), ms);
+      timer = setTimeout(() => reject(new Error(errorMessage)), ms);
     });
-    return Promise.race([promise, timeout]);
+    try {
+      return await Promise.race([promise, timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   };
 
   const getReferrerFromUrl = () => {
@@ -60,16 +69,47 @@ export default function Auth({ onLogin }: AuthProps) {
     return params.get('ref');
   };
 
-  const mapAuthError = (code: string) => {
+  const mapAuthError = (errorOrCode: unknown) => {
+    const code =
+      typeof errorOrCode === 'string'
+        ? errorOrCode
+        : (errorOrCode as { code?: string; message?: string })?.code ||
+          (errorOrCode as { message?: string })?.message ||
+          '';
+
     switch (code) {
-      case 'auth/email-already-in-use': return 'Email already registered';
-      case 'auth/weak-password': return 'Password must be at least 6 characters';
-      case 'auth/network-request-failed': return 'Check your internet connection';
-      case 'auth/invalid-email': return 'Enter valid email';
+      case 'auth/email-already-in-use':
+        return 'Email already registered. Please login instead.';
+      case 'auth/weak-password':
+        return 'Password must be at least 6 characters.';
+      case 'auth/network-request-failed':
+        return 'Network error. Please check your internet connection.';
+      case 'auth/invalid-email':
+        return 'Enter a valid email address.';
       case 'auth/user-not-found':
       case 'auth/wrong-password':
-      case 'auth/invalid-credential': return 'Invalid email or password';
-      default: return 'An unexpected error occurred. Try again.';
+      case 'auth/invalid-credential':
+        return 'Invalid email or password.';
+      case 'auth/operation-not-allowed':
+        return 'Email/Password sign-in is not enabled in Firebase Console. Please use "Continue with Google" or enable Email/Password under Authentication → Sign-in method.';
+      case 'auth/unauthorized-domain':
+        return `This domain (${window.location.hostname}) is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+      case 'auth/popup-blocked':
+        return 'Sign-in popup was blocked by your browser. Please allow popups for this site and try again.';
+      case 'auth/popup-closed-by-user':
+        return 'Google sign-in popup was closed before finishing. Please try again.';
+      case 'auth/cancelled-popup-request':
+        return 'Previous sign-in popup was cancelled. Please try again.';
+      case 'auth/account-exists-with-different-credential':
+        return 'An account already exists with this email using a different sign-in method.';
+      case 'auth/too-many-requests':
+        return 'Too many failed attempts. Please wait a moment and try again.';
+      case 'auth/invalid-api-key':
+        return 'Firebase API key configuration is invalid.';
+      default:
+        return code && !code.startsWith('auth/')
+          ? code
+          : `Login failed (${code || 'unknown error'}). Please try again.`;
     }
   };
 
@@ -90,11 +130,11 @@ export default function Auth({ onLogin }: AuthProps) {
 
     setForgotPasswordLoading(true);
     try {
-      await withTimeout(sendPasswordResetEmail(auth, email), 5000, 'Request timed out. Please try again.');
+      await withTimeout(sendPasswordResetEmail(auth, email), 15000, 'Request timed out. Please try again.');
       setSuccessMsg('Password reset link sent to your email');
     } catch (error: any) {
-      console.error(error);
-      setErrors({ email: mapAuthError(error.code) });
+      console.error('Forgot password error:', error);
+      setErrors({ email: mapAuthError(error) });
     } finally {
       setForgotPasswordLoading(false);
     }
@@ -132,18 +172,19 @@ export default function Auth({ onLogin }: AuthProps) {
       if (isLogin) {
         // Handle Login
         try {
-          await withTimeout(signInWithEmailAndPassword(auth, email, password), 5000, 'Login taking too long. Check connection.');
+          await withTimeout(signInWithEmailAndPassword(auth, email.trim(), password), 15000, 'Login timed out. Please check your connection.');
           onLogin();
         } catch (error: any) {
-          setErrors({ general: mapAuthError(error.code || error.message) });
+          console.error('Email login error:', error);
+          setErrors({ general: mapAuthError(error) });
         }
       } else {
         // Handle Registration
         try {
           const userCredential = await withTimeout(
-            createUserWithEmailAndPassword(auth, email, password),
-            5000,
-            'Signup taking too long. Check connection.'
+            createUserWithEmailAndPassword(auth, email.trim(), password),
+            15000,
+            'Signup timed out. Please check your connection.'
           );
           const firebaseUser = userCredential.user;
 
@@ -156,53 +197,53 @@ export default function Auth({ onLogin }: AuthProps) {
 
           const referredBy = getReferrerFromUrl();
 
-          // Create Firestore Document with graceful failure
+          // Create Firestore Document matching security rules schema (includes `wallet` map)
           try {
             await withTimeout(
               setDoc(doc(db, 'users', firebaseUser.uid), {
-                username,
-                email,
+                username: username.trim(),
+                email: email.trim(),
                 phone,
                 ...DEFAULT_USER_DATA,
                 referredBy: referredBy || null,
                 deviceId,
                 referralClaimed: false,
                 createdAt: serverTimestamp(),
-              }),
-              3000,
-              'Profile creation delayed.'
+              }, { merge: true }),
+              10000,
+              'Profile creation timed out.'
             );
           } catch (fsError) {
             console.warn('Firestore profile creation failed or timed out:', fsError);
-            // Profile will be checked/re-created in App.tsx on initialization if missing
-            setErrors({ general: 'Profile created with warnings. Please update phone in settings later.' });
           }
 
           setSuccessMsg('Registration successful! Redirecting...');
           onLogin();
-          // UI will redirect via onAuthStateChanged in App.tsx but onLogin provides immediate state feedback
         } catch (error: any) {
-          setErrors({ general: mapAuthError(error.code || error.message) });
+          console.error('Signup error:', error);
+          setErrors({ general: mapAuthError(error) });
         }
       }
     } catch (err: any) {
-      setErrors({ general: err.message || 'Something went wrong' });
+      setErrors({ general: mapAuthError(err) });
     } finally {
-      // Auto stop loader
       setLoading(false);
     }
   };
 
   const handleGoogleLogin = async () => {
+    if (loading) return;
     setLoading(true);
     setErrors({});
+    setSuccessMsg('');
     try {
       const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
       await signInWithPopup(auth, provider);
       onLogin();
-    } catch (error) {
-      console.error('Login failed:', error);
-      setErrors({ general: 'Google login failed.' });
+    } catch (error: any) {
+      console.error('Google login failed:', error);
+      setErrors({ general: mapAuthError(error) });
     } finally {
       setLoading(false);
     }
